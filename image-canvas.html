@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Image Canvas</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #111;
+      font-family: system-ui, sans-serif;
+      user-select: none;
+    }
+
+    #canvas {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    /* Drop zone overlay */
+    #drop-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      color: #aaa;
+      transition: background 0.2s;
+      z-index: 10;
+    }
+    #drop-overlay.hidden { display: none; }
+    #drop-overlay.drag-over { background: rgba(255,255,255,0.05); }
+
+    #drop-overlay svg { opacity: 0.4; }
+
+    #drop-overlay p { font-size: 18px; }
+
+    #file-btn {
+      padding: 10px 24px;
+      border-radius: 8px;
+      border: none;
+      background: #fff;
+      color: #111;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    #file-btn:hover { opacity: 0.85; }
+    #file-input { display: none; }
+
+    /* The draggable image wrapper */
+    .img-wrapper {
+      position: absolute;
+      cursor: grab;
+      touch-action: none;
+      will-change: transform;
+    }
+    .img-wrapper:active { cursor: grabbing; }
+    .img-wrapper.selected .handle-ring { display: block; }
+
+    .img-wrapper img {
+      display: block;
+      pointer-events: none;
+      max-width: none;
+    }
+
+    /* Handle ring (shown when selected) */
+    .handle-ring {
+      display: none;
+      position: absolute;
+      inset: -18px;
+      border: 2px dashed rgba(255,255,255,0.6);
+      border-radius: 4px;
+      pointer-events: none;
+    }
+
+    /* Rotate handle */
+    .rotate-handle {
+      position: absolute;
+      top: -44px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 28px;
+      height: 28px;
+      background: #fff;
+      border-radius: 50%;
+      cursor: grab;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: all;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+    .rotate-handle:active { cursor: grabbing; }
+
+    /* Scale handle (bottom-right corner) */
+    .scale-handle {
+      position: absolute;
+      bottom: -14px;
+      right: -14px;
+      width: 24px;
+      height: 24px;
+      background: #fff;
+      border-radius: 50%;
+      cursor: nwse-resize;
+      pointer-events: all;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Toolbar */
+    #toolbar {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      background: rgba(30,30,30,0.92);
+      backdrop-filter: blur(12px);
+      padding: 10px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.1);
+      z-index: 100;
+    }
+    .tb-btn {
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: none;
+      background: rgba(255,255,255,0.08);
+      color: #ddd;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tb-btn:hover { background: rgba(255,255,255,0.16); color: #fff; }
+    .tb-btn.danger:hover { background: rgba(220,50,50,0.3); color: #f88; }
+
+    #hint {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.35);
+      font-size: 13px;
+      pointer-events: none;
+      transition: opacity 0.4s;
+    }
+  </style>
+</head>
+<body>
+
+<div id="canvas">
+  <div id="drop-overlay">
+    <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <rect x="3" y="3" width="18" height="18" rx="2"/>
+      <circle cx="8.5" cy="8.5" r="1.5"/>
+      <path d="M21 15l-5-5L5 21"/>
+    </svg>
+    <p>Drop an image here</p>
+    <p style="font-size:13px;opacity:0.6">or</p>
+    <button id="file-btn">Choose image</button>
+    <input type="file" id="file-input" accept="image/*" />
+  </div>
+</div>
+
+<div id="toolbar" style="display:none">
+  <button class="tb-btn" id="add-btn">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+    Add image
+  </button>
+  <button class="tb-btn" id="reset-btn">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+    Reset
+  </button>
+  <button class="tb-btn danger" id="delete-btn">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+    Delete
+  </button>
+  <input type="file" id="add-file-input" accept="image/*" style="display:none"/>
+</div>
+
+<div id="hint">Click an image to select · Drag to move · Use handles to rotate &amp; scale</div>
+
+<script>
+  const canvas = document.getElementById('canvas');
+  const dropOverlay = document.getElementById('drop-overlay');
+  const toolbar = document.getElementById('toolbar');
+  const hint = document.getElementById('hint');
+  const fileInput = document.getElementById('file-input');
+  const addFileInput = document.getElementById('add-file-input');
+
+  let selected = null;
+  let images = [];
+
+  // ── File loading ───────────────────────────────────────────────
+  document.getElementById('file-btn').onclick = () => fileInput.click();
+  fileInput.onchange = e => loadFile(e.target.files[0]);
+
+  document.getElementById('add-btn').onclick = () => addFileInput.click();
+  addFileInput.onchange = e => loadFile(e.target.files[0]);
+
+  // Drag & drop onto canvas bg
+  canvas.addEventListener('dragover', e => { e.preventDefault(); dropOverlay.classList.add('drag-over'); });
+  canvas.addEventListener('dragleave', () => dropOverlay.classList.remove('drag-over'));
+  canvas.addEventListener('drop', e => {
+    e.preventDefault();
+    dropOverlay.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) loadFile(file);
+  });
+
+  function loadFile(file) {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const maxW = window.innerWidth * 0.6;
+      const maxH = window.innerHeight * 0.6;
+      let w = img.naturalWidth, h = img.naturalHeight;
+      if (w > maxW) { h *= maxW / w; w = maxW; }
+      if (h > maxH) { w *= maxH / h; h = maxH; }
+      createImageEl(url, w, h, (window.innerWidth - w) / 2, (window.innerHeight - h) / 2);
+    };
+    img.src = url;
+  }
+
+  // ── Create draggable image element ─────────────────────────────
+  function createImageEl(src, w, h, x, y) {
+    dropOverlay.classList.add('hidden');
+    toolbar.style.display = 'flex';
+
+    const state = { x, y, w, h, rot: 0 };
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'img-wrapper';
+
+    const imgEl = document.createElement('img');
+    imgEl.src = src;
+    imgEl.width = w;
+    imgEl.height = h;
+
+    const ring = document.createElement('div');
+    ring.className = 'handle-ring';
+
+    const rotHandle = document.createElement('div');
+    rotHandle.className = 'rotate-handle';
+    rotHandle.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#333" stroke-width="2.5"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`;
+
+    const scaleHandle = document.createElement('div');
+    scaleHandle.className = 'scale-handle';
+    scaleHandle.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#333" stroke-width="2.5"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+
+    ring.appendChild(rotHandle);
+    ring.appendChild(scaleHandle);
+    wrapper.appendChild(imgEl);
+    wrapper.appendChild(ring);
+    canvas.appendChild(wrapper);
+
+    const obj = { wrapper, imgEl, state };
+    images.push(obj);
+
+    applyTransform(obj);
+
+    // ── Select on click ──
+    wrapper.addEventListener('pointerdown', e => {
+      if (e.target === rotHandle || e.target.closest('.rotate-handle')) return;
+      if (e.target === scaleHandle || e.target.closest('.scale-handle')) return;
+      selectImage(obj);
+    });
+
+    // ── Drag (move) ──
+    makeDraggable(wrapper, obj, (dx, dy) => {
+      state.x += dx;
+      state.y += dy;
+      applyTransform(obj);
+    });
+
+    // ── Rotate ──
+    rotHandle.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      selectImage(obj);
+      const cx = state.x + state.w / 2;
+      const cy = state.y + state.h / 2;
+      const startAngle = Math.atan2(e.clientY - cy, e.clientX - cx);
+      const startRot = state.rot;
+
+      const onMove = ev => {
+        const angle = Math.atan2(ev.clientY - cy, ev.clientX - cx);
+        state.rot = startRot + (angle - startAngle);
+        applyTransform(obj);
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      rotHandle.setPointerCapture(e.pointerId);
+    });
+
+    // ── Scale ──
+    scaleHandle.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      selectImage(obj);
+      const startX = e.clientX, startY = e.clientY;
+      const startW = state.w, startH = state.h;
+      const aspect = startW / startH;
+
+      const onMove = ev => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        const delta = (dx + dy) / 2;
+        let nw = Math.max(40, startW + delta);
+        let nh = nw / aspect;
+        state.w = nw;
+        state.h = nh;
+        imgEl.width = nw;
+        imgEl.height = nh;
+        applyTransform(obj);
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      scaleHandle.setPointerCapture(e.pointerId);
+    });
+
+    selectImage(obj);
+  }
+
+  // ── Generic drag helper (only fires on the wrapper itself, not handles) ──
+  function makeDraggable(el, obj, onDrag) {
+    el.addEventListener('pointerdown', e => {
+      if (e.target !== el && e.target !== obj.imgEl) return;
+      e.preventDefault();
+      let lastX = e.clientX, lastY = e.clientY;
+
+      const onMove = ev => {
+        const dx = ev.clientX - lastX;
+        const dy = ev.clientY - lastY;
+        lastX = ev.clientX;
+        lastY = ev.clientY;
+        onDrag(dx, dy);
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      el.setPointerCapture(e.pointerId);
+    });
+  }
+
+  function applyTransform(obj) {
+    const { x, y, w, h, rot } = obj.state;
+    obj.wrapper.style.left = x + 'px';
+    obj.wrapper.style.top = y + 'px';
+    obj.wrapper.style.width = w + 'px';
+    obj.wrapper.style.height = h + 'px';
+    obj.wrapper.style.transform = `rotate(${rot}rad)`;
+    obj.wrapper.style.transformOrigin = '50% 50%';
+  }
+
+  function selectImage(obj) {
+    if (selected) selected.wrapper.classList.remove('selected');
+    selected = obj;
+    obj.wrapper.classList.add('selected');
+    // Bring to front
+    images.forEach(o => o.wrapper.style.zIndex = 1);
+    obj.wrapper.style.zIndex = 2;
+  }
+
+  // Deselect on canvas background click
+  canvas.addEventListener('pointerdown', e => {
+    if (e.target === canvas) {
+      if (selected) selected.wrapper.classList.remove('selected');
+      selected = null;
+    }
+  });
+
+  // ── Reset ──
+  document.getElementById('reset-btn').onclick = () => {
+    if (!selected) return;
+    const { w, h } = selected.state;
+    selected.state.rot = 0;
+    selected.state.x = (window.innerWidth - w) / 2;
+    selected.state.y = (window.innerHeight - h) / 2;
+    applyTransform(selected);
+  };
+
+  // ── Delete ──
+  document.getElementById('delete-btn').onclick = () => {
+    if (!selected) return;
+    selected.wrapper.remove();
+    images = images.filter(o => o !== selected);
+    selected = null;
+    if (images.length === 0) {
+      dropOverlay.classList.remove('hidden');
+      toolbar.style.display = 'none';
+    }
+  };
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (document.activeElement === document.body) {
+        document.getElementById('delete-btn').click();
+      }
+    }
+    if (e.key === 'Escape') {
+      if (selected) selected.wrapper.classList.remove('selected');
+      selected = null;
+    }
+  });
+
+  // Hide hint after 5s
+  setTimeout(() => hint.style.opacity = '0', 5000);
+</script>
+</body>
+</html>
