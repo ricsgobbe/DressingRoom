@@ -16,10 +16,11 @@ final class GarmentExtractionViewModel {
 
     // MARK: - Services (actor-isolated — processing runs off the main thread)
 
-    /// Primary service: DeepFashion2 model when the .mlpackage is in the bundle,
-    /// Vision-native fallback otherwise.  No code change needed when the model
-    /// is added to the project later.
-    private let segmentationService = DeepFashion2SegmentationService()
+    /// Apple Vision's on-device segmentation.  Foreground-instance masking for
+    /// product/flat-lay photos, with a person-segmentation + body-pose fallback
+    /// for worn-garment shots.  Runs on the Neural Engine on a physical device;
+    /// no Core ML model is bundled with the app.
+    private let segmentationService = VisionSegmentationService()
     private let maskProcessor       = ImageMaskProcessor()
 
     // MARK: - Public API
